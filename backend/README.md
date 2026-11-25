@@ -1,21 +1,21 @@
 # Project Handa — Backend API
 
-FastAPI service that serves the class-suspension recommendation model (Random Forest, regularized) for Olongapo City, plus supporting weather data (PAGASA, TCWS, OpenWeatherMap) and a labeling/retraining workflow. Consumed by the [project-handa](../project-handa) Next.js frontend.
+FastAPI service that serves the class-suspension recommendation model (Random Forest, regularized) for Olongapo City, plus supporting weather data (PAGASA, TCWS, OpenWeatherMap) and a labeling/retraining workflow. Consumed by the [frontend](../frontend) Next.js app.
 
 ## Prerequisites
 
 - Python 3.11+ (a `.venv` may already exist locally; recreate it if it's on an older Python)
-- Postgres (via Docker, or the instance already started by `project-handa`'s `docker-compose.yml`)
-- Docker, if you'd rather run the whole stack via Compose from `project-handa/`
+- Postgres (via Docker, or the instance started by the repo root's `docker-compose.yml`)
+- Docker, if you'd rather run the whole stack via Compose from the repo root
 
 ## Running the app
 
 ### Option A: Docker Compose (recommended — runs Postgres + this API + the web app together)
 
-From the **project-handa** folder (not this one):
+From the repo root (not this folder):
 
 ```bash
-cd ../project-handa
+cd ..
 docker compose up --build
 ```
 
@@ -37,10 +37,10 @@ This starts `postgres` (5432), `handa-api` — this backend (8000), and `web` (3
    pip install -r requirements-api.txt
    ```
 
-3. Make sure Postgres is running and reachable. Easiest way is to reuse the frontend's Compose service:
+3. Make sure Postgres is running and reachable. Easiest way is to reuse the root Compose service:
 
    ```bash
-   cd ../project-handa && docker compose up -d postgres && cd -
+   cd .. && docker compose up -d postgres && cd -
    ```
 
    By default the app connects to `postgresql://postgres:postgres@localhost:5432/project_handa` (override with a `DATABASE_URL` env var if needed).

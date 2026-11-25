@@ -74,15 +74,14 @@ exit   # log out and back in so the docker group applies
 
 ## 5. Get the code
 
-Both repos go side by side — `docker-compose.yml` builds the backend from
-`../project-handa-backend`.
+Frontend and backend live in one monorepo; `docker-compose.yml` at its root
+builds both.
 
 ```bash
-git clone https://github.com/dardeejay/fuck-ass-thesis-frontend.git project-handa
-git clone https://github.com/dardeejay/fuck-ass-thesis-backend.git project-handa-backend
+git clone <monorepo URL> project-handa
 ```
 
-Add `-b <branch>` to both if deploying something other than `main`.
+Add `-b <branch>` if deploying something other than `main`.
 
 ## 6. Configure
 
@@ -122,7 +121,6 @@ Everything restarts on its own after a reboot (`restart: unless-stopped`).
 ## Updating
 
 ```bash
-cd ~/project-handa-backend && git pull
 cd ~/project-handa && git pull
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```

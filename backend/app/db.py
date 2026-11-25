@@ -2,7 +2,7 @@
 Owns weather-snapshot / suspension-label / model-version persistence.
 
 Shares the same Postgres instance as the Next.js frontend's Prisma-managed
-DB (see project-handa/docker-compose.yml), but not the same tables — this
+DB (see docker-compose.yml at the repo root), but not the same tables — this
 module manages its own tables via SQLAlchemy directly (no migration
 framework; `create_all` is sufficient for this small, additive schema) so
 there's no collision with Prisma's `User` table or its migration history.

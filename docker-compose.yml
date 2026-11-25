@@ -23,7 +23,7 @@ services:
 
   handa-api:
     build:
-      context: ../project-handa-backend
+      context: ./backend
     container_name: project-handa-api
     restart: unless-stopped
     depends_on:
@@ -34,7 +34,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Same Postgres instance the `web` service uses, different tables
       # (weather_snapshots / suspension_labels / model_versions) -- see
-      # project-handa-backend/app/db.py.
+      # backend/app/db.py.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-project_handa}
     ports:
       - "127.0.0.1:8000:8000"
@@ -54,7 +54,7 @@ services:
   # this reuses the Dockerfile's `builder` stage, which has it.
   migrate:
     build:
-      context: .
+      context: ./frontend
       target: builder
     restart: "no"
     command: sh -c "npx prisma migrate deploy && node prisma/seed.mjs"
@@ -68,7 +68,7 @@ services:
 
   web:
     build:
-      context: .
+      context: ./frontend
     container_name: project-handa-web
     restart: unless-stopped
     depends_on:

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["HANDA_API_URL=http://127.0.0.1:8001", "npm", "--prefix", "frontend", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}
