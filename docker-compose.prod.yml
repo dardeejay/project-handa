@@ -1,8 +1,9 @@
 # Production override for a single server (see DEPLOY.md):
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
-# Adds Caddy in front of the web app for automatic HTTPS, and refuses to start
-# without real secrets instead of falling back to the local-dev defaults.
+# Switches nginx to HTTPS with Let's Encrypt certificates (kept renewed by the
+# certbot service), and refuses to start without real secrets instead of
+# falling back to the local-dev defaults.
 services:
   postgres:
     environment:
@@ -22,22 +23,41 @@ services:
       # next-auth v4 builds its callback URLs from this behind a proxy.
       NEXTAUTH_URL: https://${DOMAIN:?set DOMAIN in .env}
 
-  caddy:
-    image: caddy:2-alpine
-    container_name: project-handa-caddy
-    restart: unless-stopped
-    depends_on:
-      - web
+  nginx:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
-    ports:
+    volumes:
+      # Same container path as the dev template, so this one replaces it.
+      - ./nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - certbot_conf:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    ports: !override
       - "80:80"
       - "443:443"
+    # Reload every 6h so certificates certbot renews are picked up.
+    command: /bin/sh -c 'while :; do sleep 6h; nginx -s reload; done & exec /docker-entrypoint.sh nginx -g "daemon off;"'
+
+  # Renews the certificate (when due) through nginx's /.well-known path.
+  certbot:
+    image: certbot/certbot:latest
+    container_name: project-handa-certbot
+    restart: unless-stopped
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      - certbot_conf:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done'
+
+  # One-time: gets the first certificate before nginx exists (see DEPLOY.md):
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --service-ports certbot-init
+  certbot-init:
+    image: certbot/certbot:latest
+    profiles: ["init"]
+    volumes:
+      - certbot_conf:/etc/letsencrypt
+    ports:
+      - "80:80"
+    command: certonly --standalone --non-interactive --agree-tos --no-eff-email -m ${ACME_EMAIL:?set ACME_EMAIL in .env} -d ${DOMAIN:?set DOMAIN in .env}
 
 volumes:
-  caddy_data:
-  caddy_config:
+  certbot_conf:
+  certbot_www:

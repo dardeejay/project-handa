@@ -36,8 +36,10 @@ services:
       # (weather_snapshots / suspension_labels / model_versions) -- see
       # backend/app/db.py.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-project_handa}
+    # Host port for poking at the API directly (/docs, /health). The web app
+    # reaches it over compose's network, so changing this never affects it.
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
       test:
         [
@@ -89,8 +91,23 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_PORT: 5432
       HANDA_API_URL: http://handa-api:8000
+      # next-auth v4 builds its redirect URLs from this; without it they point
+      # at localhost:3000, which isn't published (nginx is the way in).
+      NEXTAUTH_URL: http://localhost:${HTTP_PORT:-80}
+
+  # The single way into the app: proxies everything to `web`.
+  # docker-compose.prod.yml swaps in the HTTPS config.
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: project-handa-nginx
+    restart: unless-stopped
+    depends_on:
+      - web
+    volumes:
+      - ./nginx/proxy-web.conf:/etc/nginx/proxy-web.conf:ro
+      - ./nginx/dev.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${HTTP_PORT:-80}:80"
 
 volumes:
   postgres_data:

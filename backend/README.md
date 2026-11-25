@@ -19,7 +19,7 @@ cd ..
 docker compose up --build
 ```
 
-This starts `postgres` (5432), `handa-api` — this backend (8000), and `web` (3000).
+This starts `postgres` (5432), `handa-api` — this backend (8000, or `API_PORT`), and the web app behind nginx at `http://localhost`.
 
 ### Option B: Run locally
 

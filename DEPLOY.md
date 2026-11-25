@@ -1,7 +1,7 @@
 # Deploying to Oracle Cloud (Always Free)
 
-Runs the whole stack — Postgres, the FastAPI model service, this web app, and
-Caddy for HTTPS — on one Always Free ARM VM with Docker Compose. Always on, no
+Runs the whole stack — Postgres, the FastAPI model service, the web app, and
+nginx with Let's Encrypt for HTTPS — on one Always Free ARM VM with Docker Compose. Always on, no
 cold starts.
 
 ## 1. Account
@@ -103,14 +103,28 @@ nano .env
 ```
 
 - `DOMAIN` — with no domain of your own, use the public IP with dashes on
-  sslip.io: IP `129.213.10.42` → `129-213-10-42.sslip.io`. Caddy gets a real
-  HTTPS certificate for it automatically.
+  sslip.io: IP `129.213.10.42` → `129-213-10-42.sslip.io`. Let's Encrypt
+  issues a real HTTPS certificate for it.
+- `ACME_EMAIL` — your email; Let's Encrypt uses it for expiry warnings.
 - `AUTH_SECRET`, `POSTGRES_PASSWORD`, `SEED_ADMIN_PASSWORD` — generate each with
   `openssl rand -base64 32` (pick something memorable for the admin password;
   it's what you sign in with).
 - `OPENWEATHER_API_KEY` — your OpenWeatherMap key.
 
-## 7. Start
+## 7. Get the HTTPS certificate (first deploy only)
+
+Ports 80 and 443 must already be open (step 3) and `DOMAIN` must point at this
+VM. Nothing else may be using port 80 yet:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --service-ports certbot-init
+```
+
+It should end with "Successfully received certificate". From then on the
+`certbot` service renews it automatically and nginx reloads every 6 hours to
+pick up the new one.
+
+## 8. Start
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
@@ -122,7 +136,7 @@ The first build takes several minutes. Then:
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 ```
 
-`postgres`, `handa-api`, `web` and `caddy` should be running, and `migrate`
+`postgres`, `handa-api`, `web`, `nginx` and `certbot` should be running, and `migrate`
 should have exited with code 0 (it creates the tables and the admin account).
 Open `https://<DOMAIN>` and sign in with `SEED_ADMIN_EMAIL` /
 `SEED_ADMIN_PASSWORD`.
@@ -147,8 +161,9 @@ docker compose exec postgres pg_dump -U postgres project_handa > handa-$(date +%
 ## Troubleshooting
 
 - **Site doesn't load / certificate errors** — port 80 or 443 is still blocked
-  (step 3), or `DOMAIN` doesn't point at this VM's IP. Check
-  `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs caddy`.
+  (step 3), `DOMAIN` doesn't point at this VM's IP, or step 7 was skipped
+  (nginx won't start without the certificate). Check
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx certbot`.
 - **Container won't start, "set X in .env"** — a required value in `.env` is
   empty.
 - **Dashboard shows "fallback" data-source badges** — an upstream (PAGASA,

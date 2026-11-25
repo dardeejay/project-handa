@@ -1,0 +1,8 @@
+# Local `docker compose up`: plain HTTP on http://localhost.
+server {
+    listen 80;
+
+    location / {
+        include /etc/nginx/proxy-web.conf;
+    }
+}

@@ -1,0 +1,29 @@
+# Production: HTTPS for ${DOMAIN} with Let's Encrypt certificates from the
+# `certbot` service (see DEPLOY.md). ${DOMAIN} is filled in from the
+# environment when the container starts; nginx's own $variables are left alone.
+server {
+    listen 80;
+    server_name ${DOMAIN};
+
+    # Let's Encrypt renewal challenges, written here by the certbot container.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+
+    location / {
+        include /etc/nginx/proxy-web.conf;
+    }
+}
