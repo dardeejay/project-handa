@@ -77,8 +77,19 @@ exit   # log out and back in so the docker group applies
 Frontend and backend live in one monorepo; `docker-compose.yml` at its root
 builds both.
 
+The repo is private, so give the VM read-only access with a deploy key. On
+the VM:
+
 ```bash
-git clone <monorepo URL> project-handa
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
+cat ~/.ssh/id_ed25519.pub
+```
+
+On GitHub, open the repo → Settings → Deploy keys → **Add deploy key**, paste
+that public key, and leave "Allow write access" unticked. Then:
+
+```bash
+git clone git@github.com:dardeejay/project-handa.git project-handa
 ```
 
 Add `-b <branch>` if deploying something other than `main`.
