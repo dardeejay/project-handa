@@ -10,7 +10,7 @@ export default async function SimulationPage() {
   const session = await getServerAuthSession()
 
   if (!session?.user?.id) {
-    redirect("/")
+    redirect("/login")
   }
 
   if (session.user.role !== "ADMIN") {

@@ -47,7 +47,7 @@ From the repo root — see the [root README](../README.md).
    npm run dev
    ```
 
-   Visit `http://localhost:3000`.
+   Visit `http://localhost:3000` for the public class-status page, and `http://localhost:3000/login` for the staff dashboard.
 
 ## Other useful scripts
 

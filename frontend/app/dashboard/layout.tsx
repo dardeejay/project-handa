@@ -157,7 +157,7 @@ export default function DashboardLayout({
               "w-full text-sidebar-foreground/70 hover:bg-destructive/10 hover:text-destructive",
               collapsed ? "justify-center px-2" : "justify-start"
             )}
-            onClick={() => signOut({ callbackUrl: "/" })}
+            onClick={() => signOut({ callbackUrl: "/login" })}
           >
             <LogOut className="h-5 w-5" />
             {!collapsed && <span className="ml-2">Logout</span>}

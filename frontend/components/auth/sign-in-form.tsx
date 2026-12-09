@@ -119,7 +119,13 @@ export function SignInForm() {
           </CardContent>
         </Card>
 
-        <p className="mt-6 text-center text-xs text-muted-foreground">
+        <p className="mt-6 text-center text-sm">
+          <a href="/" className="text-primary underline-offset-4 hover:underline">
+            Not staff? Check today&apos;s class status →
+          </a>
+        </p>
+
+        <p className="mt-3 text-center text-xs text-muted-foreground">
           City Government of Olongapo, DepEd Olongapo, and PAGASA
         </p>
       </div>

@@ -1,7 +1,7 @@
-"""Synthesizes the ad's soundtrack (65 s): rain bed, pad, plucked arpeggio, soft pulse."""
+"""Synthesizes the ad's soundtrack (76 s): rain bed, pad, plucked arpeggio, soft pulse."""
 import numpy as np, wave, sys
 
-SR, DUR = 44100, 65.0
+SR, DUR = 44100, 76.0
 N = int(SR * DUR)
 t = np.arange(N) / SR
 L = np.zeros(N); R = np.zeros(N)
@@ -28,18 +28,20 @@ L += rain; R += np.roll(rain, 300)
 
 # pads: (start, end, midi notes)
 chords = [
-    (0.0, 13.6, [45, 52, 60, 64]),          # Am
-    (13.6, 18.4, [41, 48, 57, 64, 67]),     # Fmaj7-ish
-    (18.4, 23.2, [36, 48, 55, 64]),         # C
-    (23.2, 28.0, [45, 52, 60, 67]),         # Am7
-    (28.0, 32.8, [43, 50, 59, 62]),         # G
-    (32.8, 37.6, [41, 48, 57, 64]),         # F
-    (37.6, 42.4, [36, 48, 55, 64]),         # C
-    (42.4, 47.2, [45, 52, 60, 67]),         # Am7
-    (47.2, 52.0, [43, 50, 59, 62]),         # G
-    (52.0, 55.6, [41, 48, 57, 65]),         # F
-    (55.6, 60.0, [45, 52, 57, 64]),         # Asus
-    (60.0, 65.0, [36, 43, 52, 55, 64]),     # C (home)
+    (0.0, 13.6, [45, 52, 60, 64]),
+    (13.6, 18.4, [41, 48, 57, 64, 67]),
+    (18.4, 23.2, [36, 48, 55, 64]),
+    (23.2, 28.0, [45, 52, 60, 67]),
+    (28.0, 32.8, [43, 50, 59, 62]),
+    (32.8, 37.6, [41, 48, 57, 64, 67]),
+    (37.6, 42.4, [36, 48, 55, 64]),
+    (42.4, 47.2, [45, 52, 60, 67]),
+    (47.2, 52.0, [43, 50, 59, 62]),
+    (52.0, 56.8, [41, 48, 57, 64, 67]),
+    (56.8, 61.6, [36, 48, 55, 64]),
+    (61.6, 66.4, [45, 52, 60, 67]),
+    (66.4, 70.8, [41, 48, 57, 65]),
+    (70.8, 76.0, [36, 43, 52, 55, 64]),
 ]
 for s, e, notes in chords:
     g = env(s - 0.3, e + 0.6, 0.9, 1.0)
@@ -51,10 +53,10 @@ for s, e, notes in chords:
 
 # plucked arpeggio 13.6s - 55.6s, eighth notes at 100 bpm
 step = 0.3
-for s, e, notes in chords[1:10]:
+for s, e, notes in chords[1:-1]:
     upper = [n + 12 for n in notes[1:]] + [notes[2] + 24]
     k = 0; tt = s
-    while tt < e - 0.01 and tt < 55.4:
+    while tt < e - 0.01 and tt < 70.6:
         n = upper[k % len(upper)]; f = hz(n)
         i0 = int(tt * SR); seg = np.arange(int(SR * 1.2)) / SR
         tone = (np.sin(2*np.pi*f*seg) + 0.4*np.sin(2*np.pi*2*f*seg)*np.exp(-seg*9)) * np.exp(-seg * 4.5)
@@ -70,9 +72,9 @@ def thump(at, gain, f0=110):
     x = np.sin(2*np.pi*np.cumsum(f)/SR) * np.exp(-seg * 7) * gain
     i1 = min(N, i0 + len(x)); L[i0:i1] += x[:i1-i0]; R[i0:i1] += x[:i1-i0]
 b = 18.4
-while b < 52.0:
+while b < 66.4:
     thump(b, 0.22); b += 0.6
-for at in (13.6, 60.0):
+for at in (13.6, 70.8):
     thump(at, 0.5, 160)
 
 # stereo echo for space

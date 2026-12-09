@@ -16,7 +16,7 @@ export const authOptions: NextAuthOptions = {
     strategy: 'jwt',
   },
   pages: {
-    signIn: '/',
+    signIn: '/login',
   },
   providers: [
     CredentialsProvider({

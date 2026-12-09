@@ -9,7 +9,7 @@ export default async function UsersPage() {
   const session = await getServerAuthSession()
 
   if (!session?.user?.id) {
-    redirect('/')
+    redirect('/login')
   }
 
   if (session.user.role !== 'ADMIN') {

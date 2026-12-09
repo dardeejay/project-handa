@@ -111,7 +111,7 @@ const nav = async (name) => {
 const email = process.env.DEMO_EMAIL, pw = process.env.DEMO_PW;
 {
   const w = await ctx.newPage();
-  await w.goto(BASE + '/');
+  await w.goto(BASE + '/login');
   await w.fill('#email', email); await w.fill('#password', pw);
   await Promise.all([w.waitForURL('**/dashboard**', { timeout: 30000 }), w.click('button:has-text("Sign In")')]);
   for (const r of ['', 'historical', 'simulation', 'social-posts', 'label', 'model', 'users'])
@@ -126,7 +126,7 @@ await startCast();
 await wait(4200);
 
 // ===== SCENE 1: sign in
-await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+await p.goto(BASE + '/login', { waitUntil: 'networkidle' });
 await caption('Sign in', 'Role-based access: admins, LGU staff and viewers each get their own permissions');
 await click(p.locator('#email'));
 await p.locator('#email').pressSequentially(email, { delay: 45 });
