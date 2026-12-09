@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PredictionExplanation } from "@/components/dashboard/prediction-explanation"
 import { ForecastMap } from "@/components/dashboard/forecast-map"
 import { HourlyForecastStrip } from "@/components/dashboard/hourly-forecast-strip"
+import { TideLevels } from "@/components/dashboard/tide-levels"
 import { OverviewCharts } from "@/components/dashboard/overview-charts"
 import {
   getForecast,
@@ -12,6 +13,7 @@ import {
   getReplayDays,
   getStormReplayForecast,
   getSuspensionHistory,
+  getTides,
 } from "@/lib/handa-api"
 import { ForecastDemoPicker } from "@/components/dashboard/forecast-demo-picker"
 import {
@@ -93,13 +95,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // ?demo=<suspension day> swaps the live forecast for a replay of that storm
   // (see backend app/storm_replay.py); everything else on the page stays live.
   const demo = (await searchParams).demo ?? null
-  const [live, history, forecast, replayDays] = await Promise.all([
+  const [live, history, forecast, replayDays, tides] = await Promise.all([
     getLivePrediction(),
     getSuspensionHistory(),
     // Forecast is a supplementary strip, not core to the page — an
     // OpenWeatherMap hiccup shouldn't take down the whole dashboard.
     (demo ? getStormReplayForecast(demo) : getForecast()).catch(() => null),
     getReplayDays().catch(() => []),
+    getTides().catch(() => null),
   ])
   const demoPicker = replayDays.length > 0 ? <ForecastDemoPicker days={replayDays} active={demo} /> : null
 
@@ -400,6 +403,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )}
 
       <ForecastMap />
+
+      {tides && <TideLevels tides={tides} />}
 
       {/* Current Conditions — today's actual live readings, kept distinct
           from the hero card above (which now leads with the forecast

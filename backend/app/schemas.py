@@ -173,6 +173,21 @@ class ForecastStepResponse(BaseModel):
     recommendation: str
 
 
+class TidePointResponse(BaseModel):
+    timestamp: datetime
+    level_m: float  # metres above mean sea level
+
+
+class TideExtremeResponse(TidePointResponse):
+    kind: str  # "high" | "low"
+
+
+class TidesResponse(BaseModel):
+    source: str
+    points: List[TidePointResponse]
+    extremes: List[TideExtremeResponse]
+
+
 class ForecastResponse(BaseModel):
     model_name: str
     generated_at: datetime

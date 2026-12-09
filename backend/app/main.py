@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
-from app import announcements, db, forecast, storm_replay, history, labels as labels_module, ml_model, replay, scheduler  # noqa: E402
+from app import announcements, db, forecast, storm_replay, history, tides, labels as labels_module, ml_model, replay, scheduler  # noqa: E402
 from app.schemas import (  # noqa: E402
     AnnouncementCreateRequest,
     AnnouncementResponse,
@@ -38,6 +38,7 @@ from app.schemas import (  # noqa: E402
     ReplayResponse,
     SuspensionRecord,
     TcwsStatusResponse,
+    TidesResponse,
 )
 from app.heat_index import classify_heat_index, compute_heat_index, suspension_note as heat_suspension_note  # noqa: E402
 from app.weather_openweather import fetch_forecast, fetch_live_conditions  # noqa: E402
@@ -279,6 +280,20 @@ def get_storm_replay_forecast(day: datetime.date):
             "pipeline working, not a held-out test."
         ),
         steps=forecast.score_steps(steps, history),
+    )
+
+
+@app.get("/v1/tides", response_model=TidesResponse)
+def get_tides():
+    """Next 3 days of hourly sea level in Subic Bay, with high and low tides."""
+    try:
+        points = tides.fetch_sea_level()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Tide data is unavailable right now") from exc
+    return TidesResponse(
+        source="Open-Meteo Marine API: modelled sea level in Subic Bay, including tides. Not for navigation.",
+        points=[{"timestamp": ts, "level_m": m} for ts, m in points],
+        extremes=[{"timestamp": ts, "level_m": m, "kind": k} for ts, m, k in tides.turning_points(points)],
     )
 
 

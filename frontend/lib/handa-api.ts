@@ -717,3 +717,22 @@ export async function publishAnnouncement(input: AnnouncementInput): Promise<Ann
   })
   return mapAnnouncement(data)
 }
+
+export type TidePoint = { timestamp: string; levelM: number }
+export type TideExtreme = TidePoint & { kind: "high" | "low" }
+export type Tides = { source: string; points: TidePoint[]; extremes: TideExtreme[] }
+
+type RawTidePoint = { timestamp: string; level_m: number }
+
+export async function getTides(): Promise<Tides> {
+  const data = await handaFetch<{
+    source: string
+    points: RawTidePoint[]
+    extremes: Array<RawTidePoint & { kind: TideExtreme["kind"] }>
+  }>("/v1/tides")
+  return {
+    source: data.source,
+    points: data.points.map((p) => ({ timestamp: p.timestamp, levelM: p.level_m })),
+    extremes: data.extremes.map((e) => ({ timestamp: e.timestamp, levelM: e.level_m, kind: e.kind })),
+  }
+}
