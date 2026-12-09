@@ -8,7 +8,5 @@ __pycache__/
 *.mp4
 *.mov
 backend/old-versions/
-demo/ad-source/
-demo/record-narrated.mjs
 .env*.local
-demo/VOICEOVER_SCRIPT.md
+demo/
