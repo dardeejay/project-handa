@@ -21,6 +21,7 @@ import {
   Sun,
   ClipboardCheck,
   Cpu,
+  ScrollText,
 } from "lucide-react"
 import { useTheme } from "next-themes"
 
@@ -32,8 +33,9 @@ const navigation = [
     href: "/dashboard/simulation",
     icon: TestTube2,
   },
-  { name: "Post Automation", href: "/dashboard/social-posts", icon: Megaphone },
-  { name: "Label Today", href: "/dashboard/label", icon: ClipboardCheck },
+  { name: "Announcements", href: "/dashboard/announcements", icon: Megaphone },
+  { name: "Decision Log", href: "/dashboard/decisions", icon: ScrollText },
+  { name: "Record Outcome", href: "/dashboard/label", icon: ClipboardCheck },
   { name: "Model Training", href: "/dashboard/model", icon: Cpu },
   { name: "User Management", href: "/dashboard/users", icon: Users },
 ]

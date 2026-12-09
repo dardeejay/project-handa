@@ -2,8 +2,9 @@
 Replays real historical suspension days through the model — the simulator's
 "what did the model say on a day classes were actually suspended?" check.
 
-Only the 2023-2024 CSV days are used: they're the suspension days with a full
-recorded weather row (incl. true 3-/7-day rain sums). Those days are also in
+Only the training-set days are used (2023-2024 station data and 2026
+Open-Meteo data): they're the suspension days with a full weather row (incl.
+true 3-/7-day rain sums). Those days are also in
 the live model's training data, so each replay is scored twice: by the live
 model (which has seen the day) and by a held-out model refit without it,
 matching the leave-one-out evaluation in the paper.
@@ -43,6 +44,11 @@ def list_days() -> List[dict]:
         {"date": row["DATE"].date(), "conditions": _conditions(row)}
         for _, row in _suspension_days().iterrows()
     ]
+
+
+def replay_day_exists(day: date) -> bool:
+    days = _suspension_days()
+    return bool((days["DATE"] == pd.Timestamp(day)).any())
 
 
 def replay(day: date) -> Optional[dict]:

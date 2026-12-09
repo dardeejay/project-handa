@@ -18,10 +18,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
-from app import db, history, labels as labels_module, ml_model, replay, scheduler  # noqa: E402
+from app import announcements, db, forecast, storm_replay, history, labels as labels_module, ml_model, replay, scheduler  # noqa: E402
 from app.schemas import (  # noqa: E402
+    AnnouncementCreateRequest,
+    AnnouncementResponse,
     ForecastResponse,
-    ForecastStepResponse,
     HeatIndexResponse,
     LabelCreateRequest,
     LabelResponse,
@@ -41,7 +42,7 @@ from app.schemas import (  # noqa: E402
 from app.heat_index import classify_heat_index, compute_heat_index, suspension_note as heat_suspension_note  # noqa: E402
 from app.weather_openweather import fetch_forecast, fetch_live_conditions  # noqa: E402
 from app.weather_pagasa import LEVEL_TO_RAINFALL_MM, fetch_pagasa_warning  # noqa: E402
-from app.rain_history import fetch_observed_hourly_rain, rain_between, trailing_sums  # noqa: E402
+from app.rain_history import fetch_observed_hourly_rain, rain_between  # noqa: E402
 from app.weather_tcws import automatic_suspension_note, fetch_tcws_status  # noqa: E402
 from app.climatology import climatology_for_month  # noqa: E402
 
@@ -97,11 +98,8 @@ def health():
 
 @app.post("/v1/predictions", response_model=PredictionResponse)
 def create_prediction(body: PredictionRequest):
-    result = ml_model.predict(
-        rainfall=body.rainfall, tmax=body.tmax, tmin=body.tmin, rh=body.rh,
-        wind_speed=body.wind_speed, month=body.month,
-        rain_3day_sum=body.rain_3day_sum, rain_7day_sum=body.rain_7day_sum,
-    )
+    conditions = body.model_dump()
+    result = ml_model.predict(**conditions)
     return PredictionResponse(
         probability=result.probability,
         risk_level=result.risk_level,
@@ -109,6 +107,7 @@ def create_prediction(body: PredictionRequest):
         model_name=ml_model.MODEL_NAME,
         feature_importance=_feature_importance_list(),
         heat_index=_heat_index_response(body.tmax, body.rh),
+        explanation=ml_model.explain(**conditions),
     )
 
 
@@ -183,10 +182,11 @@ def create_live_prediction(month: Optional[int] = None):
         tmax, tmin, rh, wind_speed = clim["tmax"], clim["tmin"], clim["rh"], clim["wind_speed"]
         weather_source = "climatology-fallback"
 
-    result = ml_model.predict(
+    conditions = dict(
         rainfall=rainfall, tmax=tmax, tmin=tmin, rh=rh, wind_speed=wind_speed, month=month,
         rain_3day_sum=rain_3day_sum, rain_7day_sum=rain_7day_sum,
     )
+    result = ml_model.predict(**conditions)
 
     return LivePredictionResponse(
         probability=result.probability,
@@ -195,6 +195,7 @@ def create_live_prediction(month: Optional[int] = None):
         model_name=ml_model.MODEL_NAME,
         feature_importance=_feature_importance_list(),
         heat_index=_heat_index_response(tmax, rh),
+        explanation=ml_model.explain(**conditions),
         pagasa_warning=PagasaWarningResponse(
             level=warning.level if warning else None,
             rainfall_mm_estimate=rainfall,
@@ -207,10 +208,7 @@ def create_live_prediction(month: Optional[int] = None):
             matched_areas_text=tcws.matched_areas_text if tcws else None,
             automatic_suspension_note=automatic_suspension_note(tcws.signal) if tcws else None,
         ),
-        conditions_used=PredictionRequest(
-            rainfall=rainfall, tmax=tmax, tmin=tmin, rh=rh, wind_speed=wind_speed, month=month,
-            rain_3day_sum=rain_3day_sum, rain_7day_sum=rain_7day_sum,
-        ),
+        conditions_used=PredictionRequest(**conditions),
         sources=LiveConditionsSource(
             rainfall_source=rainfall_source,
             weather_source=weather_source,
@@ -238,35 +236,7 @@ def get_forecast_predictions():
         raise HTTPException(status_code=503, detail="OPENWEATHER_API_KEY not configured; forecast unavailable")
 
     observed = observed_f.result()
-    # Each OWM step's rain.3h fell in the 3 hours ending at its timestamp;
-    # observed hours only fill the time before the first step's period.
-    forecast_events = [(step.timestamp, step.rainfall_mm) for step in steps]
-    forecast_start = steps[0].timestamp - datetime.timedelta(hours=3) if steps else None
-    events = [e for e in (observed or []) if forecast_start is None or e[0] <= forecast_start] + forecast_events
-
-    results = []
-    for step in steps:
-        rain_24h, rain_3day_sum, rain_7day_sum = trailing_sums(events, step.timestamp)
-        prediction = ml_model.predict(
-            rainfall=rain_24h, tmax=step.tmax, tmin=step.tmin, rh=step.rh,
-            wind_speed=step.wind_speed, month=step.timestamp.month,
-            rain_3day_sum=rain_3day_sum, rain_7day_sum=rain_7day_sum,
-        )
-        results.append(ForecastStepResponse(
-            timestamp=step.timestamp,
-            tmax=step.tmax,
-            tmin=step.tmin,
-            rh=step.rh,
-            wind_speed=step.wind_speed,
-            rainfall=step.rainfall_mm,
-            rain_24h=rain_24h,
-            rain_3day_sum=rain_3day_sum,
-            weather_id=step.weather_id,
-            weather_main=step.weather_main,
-            probability=prediction.probability,
-            risk_level=prediction.risk_level,
-            recommendation=prediction.recommendation,
-        ))
+    results = forecast.score_steps(steps, observed)
 
     history_note = (
         "rain before the forecast window is Open-Meteo's observed hourly precipitation"
@@ -287,6 +257,31 @@ def get_forecast_predictions():
     )
 
 
+@app.get("/v1/predictions/forecast/replay/{day}", response_model=ForecastResponse)
+def get_storm_replay_forecast(day: datetime.date):
+    """Demo forecast: the real recorded weather around a past suspension day,
+    played as the upcoming forecast from 6 PM the evening before. See
+    app/storm_replay.py."""
+    replayed = storm_replay.storm_forecast(day)
+    if replayed is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{day} is not a recorded suspension day with a full week of weather before it",
+        )
+    steps, history = replayed
+    return ForecastResponse(
+        model_name=ml_model.MODEL_NAME,
+        generated_at=steps[0].timestamp - datetime.timedelta(hours=3),
+        source=(
+            f"DEMO, not live weather: the recorded daily weather around {day}, a real suspension day, "
+            "replayed as a forecast from 6 PM the evening before. Each day's rain is spread evenly "
+            "over its 3-hour steps. The live model was trained on these days, so this shows the "
+            "pipeline working, not a held-out test."
+        ),
+        steps=forecast.score_steps(steps, history),
+    )
+
+
 @app.get("/v1/history/suspensions", response_model=List[SuspensionRecord])
 def get_suspension_history():
     return history.list_suspensions()
@@ -294,7 +289,7 @@ def get_suspension_history():
 
 @app.get("/v1/replay/days", response_model=List[ReplayDay])
 def list_replay_days():
-    """Real 2023-2024 suspension days available to replay in the simulator."""
+    """Real suspension days (2023-2024 and 2026) available to replay in the simulator."""
     return replay.list_days()
 
 
@@ -334,6 +329,22 @@ def create_label(body: LabelCreateRequest):
 @app.get("/v1/labels", response_model=List[LabelResponse])
 def get_labels():
     return labels_module.list_labels()
+
+
+@app.post("/v1/announcements", response_model=AnnouncementResponse)
+def create_announcement(body: AnnouncementCreateRequest):
+    # Re-read the live prediction now so the record holds what the system
+    # said at the moment of approval.
+    live = create_live_prediction()
+    try:
+        return announcements.create_announcement(**body.model_dump(), live=live)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/v1/announcements", response_model=List[AnnouncementResponse])
+def get_announcements():
+    return announcements.list_announcements()
 
 
 @app.get("/v1/model/versions", response_model=List[ModelVersionResponse])

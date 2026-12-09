@@ -26,6 +26,14 @@ class HeatIndexResponse(BaseModel):
     note: Optional[str]  # see app/heat_index.py caveat — not a verified DepEd policy citation
 
 
+class ExplanationFactor(BaseModel):
+    feature: str  # "RAIN" (all rain features; value = 3-day total) | "TMAX" | "TMIN" | "RH" | "WIND_SPEED"
+    value: float
+    normal_typical: float     # median on non-suspension training days
+    suspended_typical: float  # median on suspension training days
+    effect: float  # probability change vs. this feature at its normal-day value; + raises risk
+
+
 class PredictionResponse(BaseModel):
     probability: float
     risk_level: str  # "low" | "moderate" | "high"
@@ -33,6 +41,7 @@ class PredictionResponse(BaseModel):
     model_name: str
     feature_importance: List[FeatureImportance]
     heat_index: HeatIndexResponse  # computed from tmax/rh — see app/heat_index.py; not an ML feature (yet)
+    explanation: List[ExplanationFactor]  # see ml_model.explain(); strongest effect first
 
 
 class PagasaWarningResponse(BaseModel):
@@ -188,3 +197,42 @@ class ReplayResponse(ReplayDay):
     actually_suspended: bool
     live_model: ReplayPrediction  # trained on this day
     held_out: ReplayPrediction    # refit without this day (one leave-one-out fold)
+
+
+class AnnouncementCreateRequest(BaseModel):
+    """What the official decided and wrote. The model reading and weather are
+    captured by the server at publish time, not accepted from the client."""
+    date: date
+    pre_school: bool
+    elementary: bool
+    high_school: bool
+    college: bool
+    post_text: str = Field(..., min_length=1, max_length=5000)
+    sms_text: str = Field(..., min_length=1, max_length=320)
+    notes: Optional[str] = Field(None, max_length=2000)  # required when overriding the model
+    published_by: Optional[str] = None
+
+
+class AnnouncementResponse(BaseModel):
+    id: int
+    date: date
+    pre_school: bool
+    elementary: bool
+    high_school: bool
+    college: bool
+    suspended: bool
+    notes: Optional[str]
+    post_text: str
+    sms_text: str
+    model_probability: float
+    model_risk_level: str
+    model_recommendation: str
+    model_explanation: List[ExplanationFactor]
+    model_agreement: str  # "followed" | "overrode" | "signal_policy"
+    rainfall: float
+    rain_3day_sum: Optional[float]
+    pagasa_level: Optional[str]
+    tcws_signal: Optional[int]
+    saved_as_label: bool
+    published_by: Optional[str]
+    published_at: datetime

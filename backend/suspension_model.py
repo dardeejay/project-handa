@@ -6,27 +6,31 @@ Classification on historical weather + suspension data for Olongapo City,
 evaluate with accuracy/precision/recall/F1, and inspect feature importances.
 
 Data:
-  - "Cubi Point Daily Data.csv": daily weather 2022-01-01 to 2024-12-31.
+  - "Cubi Point Daily Data.csv": PAGASA station weather, 2022-01-01 to
+    2024-12-31.
+  - "Open-Meteo Daily Data 2026.csv": modelled (reanalysis) weather for
+    2026, written by fetch_open_meteo_2026.py. There is no station data
+    for 2026; Open-Meteo underestimates heavy rain here (see that script),
+    so 2026 rows are a weaker source, tagged SOURCE="Open-Meteo".
   - "May-November Suspensions - Sheet1.csv": FB-scraped suspension
     announcements. IMPORTANT — this file only lists days suspensions
     WERE declared (all positive cases). There is no explicit "no
     suspension" record.
 
-Labeling strategy (see build_labeled_dataset):
+Labeling strategy (see build_training_set):
   - Every date in the suspension sheet is a positive (SUSPENDED=1) example.
-  - Every OTHER date in the weather data is treated as a negative
+  - Every OTHER date in a training window is treated as a negative
     (SUSPENDED=0) example. By user instruction, this assumes any date
     NOT in the scraped suspension sheet had no weather-related
-    suspension — so the full 2023-01-01 to 2024-12-31 weather window
-    is used (not just from the first scraped record, 2023-06-13).
-    2022 is still excluded (per user request to use 2023-2024 only).
-  - 2025 suspension dates (Jul-Nov 2025) are excluded — there's no
-    matching weather data for them yet. Add 2025 Cubi Point data to
-    unlock that period.
+    suspension.
+  - Training windows (TRAINING_WINDOWS): 2023-01-01 to 2024-12-31 (station
+    data) and 2026-01-01 to 2026-11-20 (Open-Meteo). 2022 is excluded per
+    user request; 2025 has rainfall only (SBIA, no TMAX/TMIN/RH/wind), so
+    it is kept out of training and used as the unseen test year.
 
-This is a small, heavily imbalanced dataset (24 positive days out of
-731 in the usable window), so treat metrics as a rough benchmark, not
-a production-grade result.
+This is a small, heavily imbalanced dataset (53 positive days out of 1,055
+in the training windows), so treat metrics as a rough benchmark, not a
+production-grade result.
 """
 
 import warnings
@@ -36,6 +40,9 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.naive_bayes import GaussianNB
+from sklearn.svm import SVC
+from sklearn.tree import DecisionTreeClassifier
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -57,6 +64,7 @@ warnings.filterwarnings("ignore", message=".*encountered in matmul.*", category=
 
 _DATA_DIR = Path(__file__).resolve().parent
 WEATHER_CSV = _DATA_DIR / "Cubi Point Daily Data.csv"
+OPEN_METEO_2026_CSV = _DATA_DIR / "Open-Meteo Daily Data 2026.csv"
 SUSPENSIONS_CSV = _DATA_DIR / "May-November Suspensions - Sheet1.csv"
 
 FEATURE_COLS = [
@@ -68,6 +76,13 @@ FEATURE_COLS = [
     "RH",
     "WIND_SPEED",
     "MONTH",
+]
+
+# Days used for training: every day in each window is labeled. Per-window
+# because the weather data has a gap (no 2025 station data).
+TRAINING_WINDOWS = [
+    ("2023-01-01", "2024-12-31"),  # PAGASA Cubi Point station
+    ("2026-01-01", "2026-11-20"),  # Open-Meteo (latest date fetched)
 ]
 
 SCHOOL_COLS = ["Pre-School", "Elementary", "High School", "College"]
@@ -84,6 +99,14 @@ def load_weather(path=WEATHER_CSV):
     df["DATE"] = pd.to_datetime(dict(year=df.YEAR, month=df.MONTH, day=df.DAY))
     df["RAINFALL"] = df["RAINFALL"].clip(lower=0)  # -1 marks trace rainfall, not missing
     return df.sort_values("DATE").reset_index(drop=True)
+
+
+def load_training_weather():
+    """Station weather (2022-2024) plus Open-Meteo weather (2026), with a
+    SOURCE column so results can be split by where the weather came from."""
+    station = load_weather(WEATHER_CSV).assign(SOURCE="PAGASA Cubi Point")
+    modelled = load_weather(OPEN_METEO_2026_CSV).assign(SOURCE="Open-Meteo")
+    return pd.concat([station, modelled], ignore_index=True).sort_values("DATE").reset_index(drop=True)
 
 
 def load_suspensions(path=SUSPENSIONS_CSV):
@@ -103,39 +126,37 @@ def load_suspensions(path=SUSPENSIONS_CSV):
     return df.reset_index(drop=True)
 
 
-def build_labeled_dataset(weather_df, suspensions_df, start=None, end=None):
-    """Label every weather day in [start, end] as suspended or not.
-
-    By default, restricts to [earliest scraped suspension date, latest weather
-    date] since dates outside that window can't be trusted as true negatives.
-    Pass explicit `start`/`end` to override that — e.g. to assume every
-    unlisted date truly had no weather-related suspension, per the user's
-    stated assumption, and use the full 2023-2024 weather range instead of
-    starting from the first scraped record (2023-06-13)."""
-    coverage_start = pd.Timestamp(start) if start is not None else suspensions_df["Date"].min()
-    coverage_end = pd.Timestamp(end) if end is not None else weather_df["DATE"].max()
-
-    window = weather_df[
-        (weather_df.DATE >= coverage_start) & (weather_df.DATE <= coverage_end)
-    ].copy()
-
-    suspended_dates = set(
-        suspensions_df.loc[suspensions_df["Suspension Decision"] == 1, "Date"]
-    )
-    window["SUSPENDED"] = window["DATE"].isin(suspended_dates).astype(int)
-
-    dropped_out_of_window = suspensions_df[
-        (suspensions_df["Date"] < coverage_start) | (suspensions_df["Date"] > coverage_end)
-    ]
-    return window.reset_index(drop=True), coverage_start, coverage_end, dropped_out_of_window
-
-
-def build_features(df):
-    feats = df.copy()
-    feats["RAIN_3DAY_SUM"] = feats.RAINFALL.rolling(3, min_periods=1).sum()
-    feats["RAIN_7DAY_SUM"] = feats.RAINFALL.rolling(7, min_periods=1).sum()
+def build_features(weather_df):
+    """Rolling sums are over calendar days, not rows, so the gap between the
+    2024 and 2026 data never folds one year's rain into the other's sums."""
+    feats = weather_df.sort_values("DATE").reset_index(drop=True)
+    rain = feats.rolling("3D", on="DATE", min_periods=1)["RAINFALL"]
+    feats["RAIN_3DAY_SUM"] = rain.sum()
+    feats["RAIN_7DAY_SUM"] = feats.rolling("7D", on="DATE", min_periods=1)["RAINFALL"].sum()
     feats["MONTH"] = feats.DATE.dt.month
     return feats
+
+
+def build_training_set(weather_df=None, suspensions_df=None, windows=TRAINING_WINDOWS):
+    """Every day in `windows`, with model features and a SUSPENDED label.
+
+    Features are computed on the full weather series before windowing, so a
+    window's first days get true 3-/7-day sums from the days before it.
+    Returns (features, excluded): `excluded` is the scraped suspension dates
+    that fall outside every window (no weather row to train on)."""
+    weather_df = load_training_weather() if weather_df is None else weather_df
+    suspensions_df = load_suspensions() if suspensions_df is None else suspensions_df
+
+    feats = build_features(weather_df)
+    in_window = pd.Series(False, index=feats.index)
+    for start, end in windows:
+        in_window |= feats.DATE.between(pd.Timestamp(start), pd.Timestamp(end))
+    feats = feats[in_window].reset_index(drop=True)
+
+    suspended = suspensions_df.loc[suspensions_df["Suspension Decision"] == 1, "Date"]
+    feats["SUSPENDED"] = feats["DATE"].isin(set(suspended)).astype(int)
+    excluded = suspensions_df[~suspensions_df["Date"].isin(set(feats["DATE"]))]
+    return feats, excluded
 
 
 def train_random_forest(features_df, feature_cols=FEATURE_COLS, label_col="SUSPENDED",
@@ -172,8 +193,12 @@ def feature_importance(model, feature_cols=FEATURE_COLS):
 
 # Gradient Boosting has no class_weight param, unlike RF/LogReg — balance it
 # manually via sample_weight so all three models get the same rare-class boost.
+# The six algorithms compared in the study, each at its library defaults except
+# for the class-imbalance handling every model gets (balanced class weights,
+# balanced sample weights for Gradient Boosting, or equal class priors for
+# Naive Bayes) and feature scaling for the two scale-sensitive models.
 MODEL_FACTORIES = {
-    # With only ~5 positives per fold, RAINFALL alone can nearly perfectly
+    # With only ~10 positives per fold, RAINFALL alone can nearly perfectly
     # separate the classes. lbfgs (sklearn's default solver) overflows trying
     # to fit that boundary even with C=0.1; liblinear's coordinate descent
     # stays numerically stable under the same regularization.
@@ -182,17 +207,32 @@ MODEL_FACTORIES = {
         ("clf", LogisticRegression(max_iter=1000, C=0.1, class_weight="balanced",
                                     solver="liblinear", random_state=random_state)),
     ]),
+    # Equal priors play the role of class weighting: without them the 95%
+    # majority prior swamps the likelihoods and almost nothing is flagged.
+    "Naive Bayes": lambda random_state: GaussianNB(priors=[0.5, 0.5]),
+    # RBF kernel; probability=True so predict_proba works if it is ever served.
+    "Support Vector Machine": lambda random_state: Pipeline([
+        ("scaler", StandardScaler()),
+        ("clf", SVC(kernel="rbf", class_weight="balanced", probability=True,
+                    random_state=random_state)),
+    ]),
+    "Decision Tree": lambda random_state: DecisionTreeClassifier(
+        class_weight="balanced", random_state=random_state
+    ),
     "Random Forest": lambda random_state: RandomForestClassifier(
         n_estimators=300, class_weight="balanced", random_state=random_state
     ),
     "Gradient Boosting": lambda random_state: GradientBoostingClassifier(random_state=random_state),
 }
 
-# Same models, but depth/leaf-constrained so a tree can't carve out a leaf per
-# training positive (the direct cause of the 100% train scores seen earlier).
-# With only ~18 positives per training fold, every split has to keep at least
-# 4 samples together instead of isolating individual points.
+# The tree-based models again, depth/leaf-constrained so a tree can't carve out
+# a leaf per training positive (the direct cause of the 100% train scores seen
+# earlier). With only ~40 positives per training fold, every split has to keep
+# at least 4 samples together instead of isolating individual points.
 REGULARIZED_MODEL_FACTORIES = {
+    "Decision Tree (regularized)": lambda random_state: DecisionTreeClassifier(
+        max_depth=4, min_samples_leaf=4, class_weight="balanced", random_state=random_state,
+    ),
     "Random Forest (regularized)": lambda random_state: RandomForestClassifier(
         n_estimators=300, max_depth=4, min_samples_leaf=4,
         class_weight="balanced", random_state=random_state,
@@ -202,6 +242,8 @@ REGULARIZED_MODEL_FACTORIES = {
         learning_rate=0.05, random_state=random_state,
     ),
 }
+
+ALL_MODEL_FACTORIES = {**MODEL_FACTORIES, **REGULARIZED_MODEL_FACTORIES}
 
 
 def _fit(name, model, X_train, y_train):
@@ -244,7 +286,7 @@ def train_vs_test_diagnostic(features_df, model_factories=MODEL_FACTORIES, featu
 
 def cross_validate_models(features_df, model_factories=MODEL_FACTORIES, feature_cols=FEATURE_COLS,
                            label_col="SUSPENDED", n_splits=5, random_state=42):
-    """Stratified k-fold comparison. A single 142-row/6-positive test split is too small to
+    """Stratified k-fold comparison. A single ~264-row/~13-positive test split is too small to
     trust one number from — averaging over folds shows how much precision/recall swing."""
     X = features_df[feature_cols].to_numpy()
     y = features_df[label_col].to_numpy()
@@ -265,25 +307,38 @@ def cross_validate_models(features_df, model_factories=MODEL_FACTORIES, feature_
     return pd.DataFrame(rows)
 
 
+def leave_one_out_predictions(features_df, model_factories=MODEL_FACTORIES, feature_cols=FEATURE_COLS,
+                               label_col="SUSPENDED", random_state=42):
+    """Each day predicted by a model trained on every other day (one column per
+    model). Kept separate from the metrics so paired comparisons between models
+    (e.g. McNemar's test) can use the same predictions."""
+    X = features_df[feature_cols].to_numpy()
+    y = features_df[label_col].to_numpy()
+    preds = {}
+    for name, factory in model_factories.items():
+        pred = np.zeros_like(y)
+        for train_idx, test_idx in LeaveOneOut().split(X):
+            model = _fit(name, factory(random_state), X[train_idx], y[train_idx])
+            pred[test_idx] = model.predict(X[test_idx])
+        preds[name] = pred
+    return pd.DataFrame(preds, index=features_df.index)
+
+
 def leave_one_out_cv(features_df, model_factories=MODEL_FACTORIES, feature_cols=FEATURE_COLS,
-                      label_col="SUSPENDED", random_state=42):
-    """With only 24 positives, 5-fold CV leaves ~5 positives per test fold — too few to
+                      label_col="SUSPENDED", random_state=42, predictions=None):
+    """With only 53 positives, 5-fold CV leaves ~10 positives per test fold — too few to
     trust. Leave-one-out holds out a single day at a time (n folds), so every prediction
     comes from a model trained on effectively 'all the rest of the data.' Metrics are
     computed once over all n held-out predictions pooled together, not averaged per-fold
-    (a per-fold precision/recall is undefined when a fold has just one sample)."""
-    X = features_df[feature_cols].to_numpy()
-    y = features_df[label_col].to_numpy()
-    loo = LeaveOneOut()
-
+    (a per-fold precision/recall is undefined when a fold has just one sample).
+    Pass `predictions` from leave_one_out_predictions() to skip refitting."""
+    if predictions is None:
+        predictions = leave_one_out_predictions(features_df, model_factories, feature_cols,
+                                                label_col, random_state)
+    y_true = features_df[label_col].to_numpy()
     rows = []
-    for name, factory in model_factories.items():
-        y_true, y_pred = [], []
-        for train_idx, test_idx in loo.split(X):
-            model = _fit(name, factory(random_state), X[train_idx], y[train_idx])
-            y_pred.append(model.predict(X[test_idx])[0])
-            y_true.append(y[test_idx][0])
-        y_true, y_pred = np.array(y_true), np.array(y_pred)
+    for name in predictions.columns:
+        y_pred = predictions[name].to_numpy()
         rows.append({
             "model": name,
             "accuracy": accuracy_score(y_true, y_pred),
@@ -317,23 +372,17 @@ def suggest_suspension(model, rainfall, tmax, tmin, rh, wind_speed, month,
 
 
 if __name__ == "__main__":
-    weather = load_weather()
-    suspensions = load_suspensions()
-
     # Per user's assumption: any date not in the scraped suspension sheet had
-    # no weather-related suspension. Use the full 2023-2024 weather range.
-    dataset, coverage_start, coverage_end, dropped = build_labeled_dataset(
-        weather, suspensions, start="2023-01-01", end="2024-12-31"
-    )
-    features = build_features(dataset)
+    # no weather-related suspension. Every day in TRAINING_WINDOWS is used.
+    features, excluded = build_training_set()
 
-    print(f"Usable training window: {coverage_start.date()} to {coverage_end.date()}")
-    print(f"Total days in window: {len(features)}")
-    print(f"Suspended days in window: {features.SUSPENDED.sum()} "
-          f"({features.SUSPENDED.mean():.1%} of window)")
-    if len(dropped):
-        print(f"\nExcluded {len(dropped)} scraped suspension date(s) outside the weather "
-              f"data window (no matching weather row): {dropped['Date'].dt.date.tolist()}")
+    print("Training windows: " + ", ".join(f"{a} to {b}" for a, b in TRAINING_WINDOWS))
+    print(f"Total days: {len(features)}")
+    print(f"Suspended days: {features.SUSPENDED.sum()} ({features.SUSPENDED.mean():.1%})")
+    print(features.groupby("SOURCE").SUSPENDED.agg(days="size", suspended="sum").to_string())
+    if len(excluded):
+        print(f"\nExcluded {len(excluded)} scraped suspension date(s) outside the training "
+              f"windows (no matching weather row): {excluded['Date'].dt.date.tolist()}")
 
     model, metrics, (X_test, y_test, y_pred) = train_random_forest(features)
 
@@ -350,7 +399,7 @@ if __name__ == "__main__":
     print("=== Feature importances (default, unconstrained RF) ===")
     print(feature_importance(model))
 
-    all_models = {**MODEL_FACTORIES, **REGULARIZED_MODEL_FACTORIES}
+    all_models = ALL_MODEL_FACTORIES
 
     print("\n=== Train vs. test scores (overfitting check) ===")
     diag = train_vs_test_diagnostic(features, model_factories=all_models)

@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { PredictionExplanation } from "@/components/dashboard/prediction-explanation"
+import type { ExplanationFactor } from "@/lib/handa-api"
 import {
   AlertTriangle,
   CloudRain,
@@ -49,7 +51,7 @@ type SimulationResponse = {
     score: number
     level: "low" | "medium" | "high"
     confidence: number
-    recommendation: "NO SUSPEND" | "PARTIAL SUSPEND" | "SUSPEND"
+    recommendation: "NO SUSPENSION" | "PARTIAL SUSPEND" | "SUSPEND"
     summary: string
     affectedLevels: string[]
     factors: Array<{
@@ -57,6 +59,7 @@ type SimulationResponse = {
       value: string
       impact: "normal" | "warning" | "critical"
     }>
+    explanation?: ExplanationFactor[]
   }
   simulatedAt: string
 }
@@ -519,6 +522,15 @@ export default function SimulationClient() {
                     </div>
                   </div>
                 </div>
+
+                {result.result.explanation && (
+                  <div>
+                    <p className="mb-3 text-sm font-semibold text-foreground">
+                      Why the model says this
+                    </p>
+                    <PredictionExplanation factors={result.result.explanation} />
+                  </div>
+                )}
 
                 <div>
                   <p className="text-sm font-semibold text-foreground">

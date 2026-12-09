@@ -1,3 +1,10 @@
 .DS_Store
 .env
 .claude/settings.local.json
+**/.DS_Store
+__pycache__/
+
+# Large media and old drafts
+*.mp4
+*.mov
+backend/old-versions/

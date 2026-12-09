@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r requirements-api.txt
 
 COPY suspension_model.py .
 COPY ["Cubi Point Daily Data.csv", "./"]
+COPY ["Open-Meteo Daily Data 2026.csv", "./"]
 COPY ["May-November Suspensions - Sheet1.csv", "./"]
 COPY app/ ./app/
 

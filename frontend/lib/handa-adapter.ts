@@ -100,7 +100,7 @@ export type ForecastOutlook = {
   peak: ForecastStep
   windowHours: number
   level: "low" | "medium" | "high"
-  recommendation: "SUSPEND" | "PARTIAL SUSPEND" | "NO SUSPEND"
+  recommendation: "SUSPEND" | "PARTIAL SUSPEND" | "NO SUSPENSION"
   confidence: number
 }
 
@@ -120,7 +120,7 @@ export function poolForecastOutlook(steps: ForecastStep[], windowHours = 24): Fo
 
   const level = peak.riskLevel === "moderate" ? "medium" : peak.riskLevel
   const recommendation =
-    peak.riskLevel === "high" ? "SUSPEND" : peak.riskLevel === "moderate" ? "PARTIAL SUSPEND" : "NO SUSPEND"
+    peak.riskLevel === "high" ? "SUSPEND" : peak.riskLevel === "moderate" ? "PARTIAL SUSPEND" : "NO SUSPENSION"
   const confidence = Math.round(50 + Math.abs(peak.probability - 0.5) * 100)
 
   return { peak, windowHours: window.length * FORECAST_STEP_HOURS, level, recommendation, confidence }
@@ -137,7 +137,7 @@ export function predictionResponseToSimulationResult(
       ? ("SUSPEND" as const)
       : response.riskLevel === "moderate"
         ? ("PARTIAL SUSPEND" as const)
-        : ("NO SUSPEND" as const)
+        : ("NO SUSPENSION" as const)
 
   // Distance from the 0.5 decision boundary, not the risk score itself —
   // a probability near 0 or 1 means the model is more decisive either way.
@@ -159,5 +159,6 @@ export function predictionResponseToSimulationResult(
     summary: response.recommendation,
     affectedLevels: affectedLevelsFor(response.riskLevel),
     factors,
+    explanation: response.explanation,
   }
 }

@@ -39,7 +39,7 @@ function riskLabel(level: ReplayPrediction["riskLevel"]) {
     case "moderate":
       return "Partial"
     default:
-      return "No Suspend"
+      return "No Suspension"
   }
 }
 
@@ -106,8 +106,8 @@ export function ReplayDayCard({ days }: { days: ReplayDay[] }) {
           Replay a Real Suspension Day
         </CardTitle>
         <CardDescription>
-          Run the recorded weather from a day classes were actually suspended in Olongapo (2023–2024) through the
-          model. These days are part of the training data, so the main score comes from the model refit without the
+          Run the weather from a day classes were actually suspended in Olongapo (2023–2024 station records, or
+          2026 Open-Meteo data) through the model. These days are part of the training data, so the main score comes from the model refit without the
           chosen day — the same leave-one-out check used in the study.
         </CardDescription>
       </CardHeader>

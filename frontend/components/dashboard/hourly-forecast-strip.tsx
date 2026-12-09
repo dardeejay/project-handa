@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import type { ForecastStep } from "@/lib/handa-api"
@@ -39,33 +40,52 @@ function riskLabel(level: ForecastStep["riskLevel"]) {
     case "moderate":
       return "Partial"
     default:
-      return "No Suspend"
+      return "No Suspension"
   }
 }
 
-const dayFormatter = new Intl.DateTimeFormat("en-PH", { weekday: "short", timeZone: "Asia/Manila" })
+const dayFormatter = new Intl.DateTimeFormat("en-PH", { weekday: "short", day: "numeric", timeZone: "Asia/Manila" })
 const hourFormatter = new Intl.DateTimeFormat("en-PH", { hour: "numeric", hour12: true, timeZone: "Asia/Manila" })
 
 const FORECAST_STEP_HOURS = 3
-const FORECAST_DAYS = 5
+const FORECAST_DAYS = 3
 const MAX_STEPS = (FORECAST_DAYS * 24) / FORECAST_STEP_HOURS
 
-export function HourlyForecastStrip({ steps }: { steps: ForecastStep[] }) {
+export function HourlyForecastStrip({
+  steps,
+  demoSource,
+  action,
+}: {
+  steps: ForecastStep[]
+  // Set when the steps are a storm replay, not the live forecast.
+  demoSource?: string
+  action?: ReactNode
+}) {
   if (steps.length === 0) return null
 
   const visibleSteps = steps.slice(0, MAX_STEPS)
 
   return (
-    <Card className="bg-card border-border">
-      <CardHeader>
-        <CardTitle>Upcoming Forecast</CardTitle>
-        <CardDescription>
-          {FORECAST_DAYS}-day, 3-hour forecast steps from OpenWeatherMap, run through the same
-          suspension model as today&apos;s recommendation. Each step is scored on the rain
-          accumulated over the 24 hours and 3 days ending at that step. That model was validated on daily
-          conditions, so treat these per-step suggestions as indicative — not a substitute for the
-          recommendation above.
-        </CardDescription>
+    <Card className={demoSource ? "border-2 border-warning/50 bg-card" : "bg-card border-border"}>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle className="flex items-center gap-2">
+            Upcoming Forecast
+            {demoSource && <Badge className="bg-warning text-warning-foreground">DEMO</Badge>}
+          </CardTitle>
+          <CardDescription>
+            {demoSource ?? (
+              <>
+                {FORECAST_DAYS}-day, 3-hour forecast steps from OpenWeatherMap, run through the same
+                suspension model as today&apos;s recommendation. Each step is scored on the rain
+                accumulated over the 24 hours and 3 days ending at that step. That model was validated on daily
+                conditions, so treat these per-step suggestions as indicative — not a substitute for the
+                recommendation above.
+              </>
+            )}
+          </CardDescription>
+        </div>
+        {action}
       </CardHeader>
       <CardContent>
         <div className="flex gap-3 overflow-x-auto pb-2">

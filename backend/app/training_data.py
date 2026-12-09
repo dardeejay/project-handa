@@ -13,7 +13,7 @@ preceding-day weather history captured, so RAIN_3DAY_SUM/RAIN_7DAY_SUM can't
 be computed as true rolling sums for them the way the CSV data allows.
 They're approximated with same-day rainfall (the same fallback pattern
 suggest_suspension() already uses) — acceptable since these rows are
-temporally disconnected from the CSV data anyway (a ~1+ year gap), but worth
+temporally disconnected from the CSV data anyway, but worth
 noting as a limitation if this ever gets written up.
 """
 
@@ -55,13 +55,10 @@ def _db_labels_to_frame(session, only_included: bool) -> pd.DataFrame:
 
 
 def csv_training_data() -> pd.DataFrame:
-    """The historical 2023-2024 dataset alone, with true rolling rain sums."""
-    weather = sm.load_weather()
-    suspensions = sm.load_suspensions()
-    csv_dataset, _, _, _ = sm.build_labeled_dataset(
-        weather, suspensions, start="2023-01-01", end="2024-12-31"
-    )
-    return sm.build_features(csv_dataset)[_ALL_COLS]
+    """The historical CSV dataset alone (2023-2024 station data plus 2026
+    Open-Meteo data, see sm.TRAINING_WINDOWS), with true rolling rain sums."""
+    features, _ = sm.build_training_set()
+    return features[_ALL_COLS]
 
 
 def _build_dataset(only_included: bool) -> pd.DataFrame:

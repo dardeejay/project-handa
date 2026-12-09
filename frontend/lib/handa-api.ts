@@ -23,6 +23,34 @@ export type HeatIndex = {
   note: string | null
 }
 
+// One factor of ml_model.explain(): `effect` is how much this value moves
+// the probability compared with a typical normal day (+ raises risk).
+export type ExplanationFactor = {
+  feature: string
+  value: number
+  normalTypical: number
+  suspendedTypical: number
+  effect: number
+}
+
+type RawExplanationFactor = {
+  feature: string
+  value: number
+  normal_typical: number
+  suspended_typical: number
+  effect: number
+}
+
+function mapExplanation(factors: RawExplanationFactor[]): ExplanationFactor[] {
+  return factors.map((f) => ({
+    feature: f.feature,
+    value: f.value,
+    normalTypical: f.normal_typical,
+    suspendedTypical: f.suspended_typical,
+    effect: f.effect,
+  }))
+}
+
 export type PredictionResponse = {
   probability: number
   riskLevel: "low" | "moderate" | "high"
@@ -30,6 +58,7 @@ export type PredictionResponse = {
   modelName: string
   featureImportance: FeatureImportance[]
   heatIndex: HeatIndex
+  explanation: ExplanationFactor[]
 }
 
 export type PagasaWarning = {
@@ -88,6 +117,19 @@ export type SuspensionRecord = {
   college: boolean | null
 }
 
+export class HandaApiError extends Error {
+  constructor(path: string, readonly status: number, body: string) {
+    super(`Handa API ${path} failed: ${status} ${body}`)
+    let detail: unknown
+    try {
+      detail = JSON.parse(body).detail
+    } catch {}
+    // FastAPI's HTTPException message, when it is a plain sentence.
+    this.detail = typeof detail === "string" ? detail : null
+  }
+  readonly detail: string | null
+}
+
 async function handaFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${env.HANDA_API_URL}${path}`, {
     ...init,
@@ -101,7 +143,7 @@ async function handaFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.text().catch(() => "")
-    throw new Error(`Handa API ${path} failed: ${response.status} ${body}`)
+    throw new HandaApiError(path, response.status, body)
   }
 
   return response.json()
@@ -123,6 +165,7 @@ export async function predictSuspension(input: PredictionRequest): Promise<Predi
     model_name: string
     feature_importance: FeatureImportance[]
     heat_index: Parameters<typeof mapHeatIndex>[0]
+    explanation: RawExplanationFactor[]
   }>("/v1/predictions", {
     method: "POST",
     body: JSON.stringify({
@@ -144,6 +187,7 @@ export async function predictSuspension(input: PredictionRequest): Promise<Predi
     modelName: data.model_name,
     featureImportance: data.feature_importance,
     heatIndex: mapHeatIndex(data.heat_index),
+    explanation: mapExplanation(data.explanation),
   }
 }
 
@@ -155,6 +199,7 @@ export async function getLivePrediction(): Promise<LivePredictionResponse> {
     model_name: string
     feature_importance: FeatureImportance[]
     heat_index: Parameters<typeof mapHeatIndex>[0]
+    explanation: RawExplanationFactor[]
     pagasa_warning: {
       level: "RED" | "ORANGE" | "YELLOW" | null
       rainfall_mm_estimate: number
@@ -187,6 +232,7 @@ export async function getLivePrediction(): Promise<LivePredictionResponse> {
     modelName: data.model_name,
     featureImportance: data.feature_importance,
     heatIndex: mapHeatIndex(data.heat_index),
+    explanation: mapExplanation(data.explanation),
     pagasaWarning: {
       level: data.pagasa_warning.level,
       rainfallMmEstimate: data.pagasa_warning.rainfall_mm_estimate,
@@ -217,28 +263,28 @@ export async function getLivePrediction(): Promise<LivePredictionResponse> {
   }
 }
 
-export async function getForecast(): Promise<Forecast> {
-  const data = await handaFetch<{
-    model_name: string
-    generated_at: string
-    source: string
-    steps: Array<{
-      timestamp: string
-      tmax: number
-      tmin: number
-      rh: number
-      wind_speed: number
-      rainfall: number
-      rain_24h: number
-      rain_3day_sum: number
-      weather_id: number
-      weather_main: string
-      probability: number
-      risk_level: "low" | "moderate" | "high"
-      recommendation: string
-    }>
-  }>("/v1/predictions/forecast")
+type RawForecast = {
+  model_name: string
+  generated_at: string
+  source: string
+  steps: Array<{
+    timestamp: string
+    tmax: number
+    tmin: number
+    rh: number
+    wind_speed: number
+    rainfall: number
+    rain_24h: number
+    rain_3day_sum: number
+    weather_id: number
+    weather_main: string
+    probability: number
+    risk_level: "low" | "moderate" | "high"
+    recommendation: string
+  }>
+}
 
+function mapForecast(data: RawForecast): Forecast {
   return {
     modelName: data.model_name,
     generatedAt: data.generated_at,
@@ -259,6 +305,16 @@ export async function getForecast(): Promise<Forecast> {
       recommendation: s.recommendation,
     })),
   }
+}
+
+export async function getForecast(): Promise<Forecast> {
+  return mapForecast(await handaFetch<RawForecast>("/v1/predictions/forecast"))
+}
+
+// Demo: the recorded weather around a past suspension day, replayed as the
+// upcoming forecast from 6 PM the evening before (backend app/storm_replay.py).
+export async function getStormReplayForecast(date: string): Promise<Forecast> {
+  return mapForecast(await handaFetch<RawForecast>(`/v1/predictions/forecast/replay/${encodeURIComponent(date)}`))
 }
 
 export async function getSuspensionHistory(): Promise<SuspensionRecord[]> {
@@ -379,6 +435,7 @@ export async function getLabels(): Promise<Label[]> {
       college: boolean
       suspended: boolean
       included_in_live_model: boolean
+      notes: string | null
       created_by: string | null
       created_at: string
       weather_snapshot: {
@@ -404,6 +461,7 @@ export async function getLabels(): Promise<Label[]> {
     college: l.college,
     suspended: l.suspended,
     includedInLiveModel: l.included_in_live_model,
+    notes: l.notes ?? undefined,
     createdBy: l.created_by ?? undefined,
     createdAt: l.created_at,
     rainfall: l.weather_snapshot?.rainfall ?? 0,
@@ -550,4 +608,112 @@ export async function replayDay(date: string): Promise<ReplayResult> {
     liveModel: mapReplayPrediction(data.live_model),
     heldOut: mapReplayPrediction(data.held_out),
   }
+}
+
+// What the official decided and wrote; the backend captures the model
+// reading and weather itself at publish time.
+export type AnnouncementInput = {
+  date: string
+  preSchool: boolean
+  elementary: boolean
+  highSchool: boolean
+  college: boolean
+  postText: string
+  smsText: string
+  notes?: string
+  publishedBy?: string
+}
+
+export type ModelAgreement = "followed" | "overrode" | "signal_policy"
+
+export type Announcement = Omit<AnnouncementInput, "notes"> & {
+  id: number
+  suspended: boolean
+  notes: string | null
+  modelProbability: number
+  modelRiskLevel: "low" | "moderate" | "high"
+  modelRecommendation: string
+  modelExplanation: ExplanationFactor[]
+  modelAgreement: ModelAgreement
+  rainfall: number
+  rain3daySum: number | null
+  pagasaLevel: string | null
+  tcwsSignal: number | null
+  savedAsLabel: boolean
+  publishedAt: string
+}
+
+type RawAnnouncement = {
+  id: number
+  date: string
+  pre_school: boolean
+  elementary: boolean
+  high_school: boolean
+  college: boolean
+  suspended: boolean
+  notes: string | null
+  post_text: string
+  sms_text: string
+  model_probability: number
+  model_risk_level: Announcement["modelRiskLevel"]
+  model_recommendation: string
+  model_explanation: RawExplanationFactor[]
+  model_agreement: ModelAgreement
+  rainfall: number
+  rain_3day_sum: number | null
+  pagasa_level: string | null
+  tcws_signal: number | null
+  saved_as_label: boolean
+  published_by: string | null
+  published_at: string
+}
+
+function mapAnnouncement(a: RawAnnouncement): Announcement {
+  return {
+    id: a.id,
+    date: a.date,
+    preSchool: a.pre_school,
+    elementary: a.elementary,
+    highSchool: a.high_school,
+    college: a.college,
+    suspended: a.suspended,
+    notes: a.notes,
+    postText: a.post_text,
+    smsText: a.sms_text,
+    modelProbability: a.model_probability,
+    modelRiskLevel: a.model_risk_level,
+    modelRecommendation: a.model_recommendation,
+    modelExplanation: mapExplanation(a.model_explanation),
+    modelAgreement: a.model_agreement,
+    rainfall: a.rainfall,
+    rain3daySum: a.rain_3day_sum,
+    pagasaLevel: a.pagasa_level,
+    tcwsSignal: a.tcws_signal,
+    savedAsLabel: a.saved_as_label,
+    publishedBy: a.published_by ?? undefined,
+    publishedAt: a.published_at,
+  }
+}
+
+export async function getAnnouncements(): Promise<Announcement[]> {
+  const data = await handaFetch<RawAnnouncement[]>("/v1/announcements")
+  return data.map(mapAnnouncement)
+}
+
+export async function publishAnnouncement(input: AnnouncementInput): Promise<Announcement> {
+  const data = await handaFetch<RawAnnouncement>("/v1/announcements", {
+    method: "POST",
+    body: JSON.stringify({
+      date: input.date,
+      pre_school: input.preSchool,
+      elementary: input.elementary,
+      high_school: input.highSchool,
+      college: input.college,
+      post_text: input.postText,
+      sms_text: input.smsText,
+      notes: input.notes,
+      published_by: input.publishedBy,
+    }),
+  })
+  return mapAnnouncement(data)
 }

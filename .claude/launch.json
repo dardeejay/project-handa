@@ -4,8 +4,30 @@
     {
       "name": "web",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["HANDA_API_URL=http://127.0.0.1:8001", "npm", "--prefix", "frontend", "run", "dev"],
+      "runtimeArgs": [
+        "HANDA_API_URL=http://127.0.0.1:8001",
+        "npm",
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "backend/.venv/bin/uvicorn",
+      "runtimeArgs": [
+        "app.main:app",
+        "--app-dir",
+        "backend",
+        "--port",
+        "8001",
+        "--reload",
+        "--reload-dir",
+        "backend/app"
+      ],
+      "port": 8001
     }
   ]
 }

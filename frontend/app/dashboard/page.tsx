@@ -1,9 +1,19 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import Link from "next/link"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { PredictionExplanation } from "@/components/dashboard/prediction-explanation"
+import { ForecastMap } from "@/components/dashboard/forecast-map"
 import { HourlyForecastStrip } from "@/components/dashboard/hourly-forecast-strip"
 import { OverviewCharts } from "@/components/dashboard/overview-charts"
-import { getForecast, getLivePrediction, getSuspensionHistory } from "@/lib/handa-api"
+import {
+  getForecast,
+  getLivePrediction,
+  getReplayDays,
+  getStormReplayForecast,
+  getSuspensionHistory,
+} from "@/lib/handa-api"
+import { ForecastDemoPicker } from "@/components/dashboard/forecast-demo-picker"
 import {
   affectedLevelsFor,
   factorForFeature,
@@ -52,14 +62,19 @@ const SOURCE_INFO: Record<string, { label: string; fallback: boolean }> = {
   "climatology-fallback": { label: "Monthly averages", fallback: true },
   "open-meteo": { label: "Open-Meteo observed", fallback: false },
   unavailable: { label: "Unavailable", fallback: true },
+  "storm-replay": { label: "Demo storm replay", fallback: true },
 }
 
-function sourceBadges(live: { sources: { rainfallSource: string; weatherSource: string; rainHistorySource: string } }, hasForecast: boolean) {
+function sourceBadges(
+  live: { sources: { rainfallSource: string; weatherSource: string; rainHistorySource: string } },
+  hasForecast: boolean,
+  demo: boolean,
+) {
   return [
     { name: "Rainfall", id: live.sources.rainfallSource },
     { name: "Weather", id: live.sources.weatherSource },
     { name: "Rain history", id: live.sources.rainHistorySource },
-    { name: "Forecast", id: hasForecast ? "openweathermap" : "unavailable" },
+    { name: "Forecast", id: demo ? "storm-replay" : hasForecast ? "openweathermap" : "unavailable" },
   ].map(({ name, id }) => ({ name, ...(SOURCE_INFO[id] ?? { label: id, fallback: true }) }))
 }
 
@@ -74,14 +89,19 @@ function getImpactBadge(impact: string) {
   }
 }
 
-export default async function DashboardPage() {
-  const [live, history, forecast] = await Promise.all([
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ demo?: string }> }) {
+  // ?demo=<suspension day> swaps the live forecast for a replay of that storm
+  // (see backend app/storm_replay.py); everything else on the page stays live.
+  const demo = (await searchParams).demo ?? null
+  const [live, history, forecast, replayDays] = await Promise.all([
     getLivePrediction(),
     getSuspensionHistory(),
     // Forecast is a supplementary strip, not core to the page — an
     // OpenWeatherMap hiccup shouldn't take down the whole dashboard.
-    getForecast().catch(() => null),
+    (demo ? getStormReplayForecast(demo) : getForecast()).catch(() => null),
+    getReplayDays().catch(() => []),
   ])
+  const demoPicker = replayDays.length > 0 ? <ForecastDemoPicker days={replayDays} active={demo} /> : null
 
   // The hero card leads with the pooled forecast outlook (worst-case risk
   // over the next `outlook.windowHours`), not just current conditions — a
@@ -97,7 +117,7 @@ export default async function DashboardPage() {
       ? "SUSPEND"
       : live.riskLevel === "moderate"
         ? "PARTIAL SUSPEND"
-        : "NO SUSPEND"
+        : "NO SUSPENSION"
   const confidence = outlook ? outlook.confidence : Math.round(50 + Math.abs(live.probability - 0.5) * 100)
   const affectedLevels = affectedLevelsFor(outlook ? outlook.peak.riskLevel : live.riskLevel)
 
@@ -115,7 +135,7 @@ export default async function DashboardPage() {
   const windKmh = Math.round(heroConditions.windSpeed * 3.6)
   const peakTimeLabel = outlook ? peakTimeFormatter.format(new Date(outlook.peak.timestamp)) : null
 
-  const sources = sourceBadges(live, forecast !== null)
+  const sources = sourceBadges(live, forecast !== null, demo !== null)
   const usingFallback = sources.some((source) => source.fallback)
 
   const currentWindKmh = Math.round(live.conditionsUsed.windSpeed * 3.6)
@@ -155,6 +175,16 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {demo && (
+        <div className="flex items-start gap-3 rounded-xl border-2 border-warning/50 bg-warning/10 px-4 py-3 text-sm text-foreground">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <p>
+            <strong>Demo mode.</strong> The recommendation and forecast below replay the recorded weather before the{" "}
+            {demo} suspension, as seen at 6 PM the evening before. Current conditions, warnings and &quot;Why the model
+            says this&quot; are still live. <Link href="/dashboard" className="underline">Back to live</Link>
+          </p>
+        </div>
+      )}
       {/* Tropical Cyclone Wind Signal — a separate, policy-driven automatic
           suspension trigger, independent of the ML model's rainfall-based
           assessment below. Deliberately not merged into the AI card. */}
@@ -268,8 +298,8 @@ export default async function DashboardPage() {
                 <Button variant="outline" className="border-border bg-background/70">
                   View Details
                 </Button>
-                <Button className={recommendationTone.cta}>
-                  Issue Suspension
+                <Button asChild className={recommendationTone.cta}>
+                  <Link href="/dashboard/announcements">Issue Advisory</Link>
                 </Button>
               </div>
             </div>
@@ -342,7 +372,34 @@ export default async function DashboardPage() {
         </CardContent>
       </Card>
 
-      {forecast && <HourlyForecastStrip steps={forecast.steps} />}
+      <Card className="bg-card border-border">
+        <CardHeader>
+          <CardTitle className="text-foreground">Why the model says this</CardTitle>
+          <CardDescription className="text-muted-foreground">
+            Today&apos;s live conditions: {Math.round(live.probability * 100)}% chance of suspension
+            {outlook && " (the card above looks ahead to the forecast peak)"}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PredictionExplanation factors={live.explanation} />
+        </CardContent>
+      </Card>
+
+      {forecast ? (
+        <HourlyForecastStrip steps={forecast.steps} demoSource={demo ? forecast.source : undefined} action={demoPicker} />
+      ) : (
+        <Card className="bg-card border-border">
+          <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">
+              {demo ? `No storm replay is available for ${demo}.` : "The live forecast is unavailable right now."} You
+              can replay a past storm instead.
+            </p>
+            {demoPicker}
+          </CardContent>
+        </Card>
+      )}
+
+      <ForecastMap />
 
       {/* Current Conditions — today's actual live readings, kept distinct
           from the hero card above (which now leads with the forecast

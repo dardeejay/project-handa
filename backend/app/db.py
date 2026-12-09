@@ -19,7 +19,9 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
+    Text,
     create_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -97,6 +99,42 @@ class ModelVersion(Base):
     trained_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     promoted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     promoted_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+
+class Announcement(Base):
+    """A class-suspension (or classes-as-usual) decision an admin approved and
+    published: the decision log / accountability trail. Append-only -- a
+    changed decision for the same date is a new row, never an edit. The
+    model reading and weather are captured server-side at the moment of
+    approval (see app/announcements.py), not taken from the client."""
+
+    __tablename__ = "announcements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    date: Mapped[date_type] = mapped_column(Date, nullable=False)
+    pre_school: Mapped[bool] = mapped_column(Boolean, default=False)
+    elementary: Mapped[bool] = mapped_column(Boolean, default=False)
+    high_school: Mapped[bool] = mapped_column(Boolean, default=False)
+    college: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # official's reason
+    post_text: Mapped[str] = mapped_column(Text, nullable=False)
+    sms_text: Mapped[str] = mapped_column(String, nullable=False)
+    model_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    model_risk_level: Mapped[str] = mapped_column(String, nullable=False)
+    model_recommendation: Mapped[str] = mapped_column(String, nullable=False)
+    model_explanation: Mapped[list] = mapped_column(JSON, nullable=False)  # ml_model.explain() output
+    rain_3day_sum: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    weather_snapshot_id: Mapped[int] = mapped_column(Integer, ForeignKey("weather_snapshots.id"), nullable=False)
+    weather_snapshot: Mapped[WeatherSnapshot] = relationship()
+    # True when this decision was also saved as that day's training label
+    # (only for same-day decisions -- see app/announcements.py).
+    saved_as_label: Mapped[bool] = mapped_column(Boolean, default=False)
+    published_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    @property
+    def suspended(self) -> bool:
+        return self.pre_school or self.elementary or self.high_school or self.college
 
 
 def init_db():

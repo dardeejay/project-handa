@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { ExplanationFactor } from "@/lib/handa-api"
 
 export const weatherSimulationInputSchema = z.object({
   temperature: z.coerce.number().min(15).max(45),
@@ -21,7 +22,7 @@ export type WeatherSimulationInput = z.infer<
 
 type ImpactLevel = "normal" | "warning" | "critical"
 type RecommendationLevel = "low" | "medium" | "high"
-type RecommendationAction = "NO SUSPEND" | "PARTIAL SUSPEND" | "SUSPEND"
+type RecommendationAction = "NO SUSPENSION" | "PARTIAL SUSPEND" | "SUSPEND"
 
 export type WeatherSimulationResult = {
   score: number
@@ -35,6 +36,8 @@ export type WeatherSimulationResult = {
     value: string
     impact: ImpactLevel
   }>
+  // Only when the real model answered; the local rule-based fallback has none.
+  explanation?: ExplanationFactor[]
 }
 
 const impactOrder: Record<ImpactLevel, number> = {
@@ -198,7 +201,7 @@ export function simulateWeatherRecommendation(
       ? "SUSPEND"
       : level === "medium"
         ? "PARTIAL SUSPEND"
-        : "NO SUSPEND"
+        : "NO SUSPENSION"
 
   const confidence = Math.min(
     98,
@@ -259,7 +262,7 @@ export function simulateWeatherRecommendation(
   ].filter(Boolean)
 
   const summary =
-    recommendation === "NO SUSPEND"
+    recommendation === "NO SUSPENSION"
       ? "Conditions remain within manageable limits. Continued monitoring is recommended, but the simulated model does not advise suspension."
       : recommendation === "PARTIAL SUSPEND"
         ? `The simulated model suggests a partial suspension because ${reasons.slice(0, 3).join(", ")}. Lower school levels are most exposed under these conditions.`

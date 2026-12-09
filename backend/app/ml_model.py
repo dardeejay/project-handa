@@ -1,10 +1,11 @@
 """
 Trains and caches the suspension-recommendation model.
 
-Uses the regularized Random Forest (max_depth=4, min_samples_leaf=4) —
-leave-one-out CV showed it outperforms the default (unconstrained) RF,
-Gradient Boosting, and Logistic Regression on this dataset (F1=0.55 vs.
-0.44-0.49; see suspension_model.py's REGULARIZED_MODEL_FACTORIES). Training
+Uses the regularized Random Forest (max_depth=4, min_samples_leaf=4) — the
+best of the nine configurations compared in analysis_notebook.ipynb (Logistic
+Regression, Naive Bayes, SVM, Decision Tree, Random Forest, Gradient Boosting,
+plus regularized tree variants): leave-one-out F1 0.634 vs. 0.51-0.60 for the
+others (see suspension_model.py's ALL_MODEL_FACTORIES). Training
 takes well under a second on this dataset size, so it's retrained fresh
 from data rather than persisted as a pickle — no benefit to caching a model
 this cheap to reproduce, and it avoids version-skew between a saved pickle
@@ -20,7 +21,7 @@ Nightly retraining flow (see app/scheduler.py):
     on live predictions, by design (see the "manual promotion gate"
     decision — retraining nightly is cheap, but blindly swapping the live
     model on one new label is risky when the entire positive class is only
-    ~24-30 examples).
+    ~50-60 examples).
 """
 
 from dataclasses import dataclass
@@ -61,6 +62,78 @@ def held_out_model(exclude_date: pd.Timestamp):
     say about that day had it never seen it (one leave-one-out fold)."""
     features = training_data.live_training_data()
     return _fit(features[features["DATE"] != exclude_date])
+
+
+@lru_cache(maxsize=1)
+def reference_medians() -> dict:
+    """Typical (median) value of each feature on normal vs. suspension days in
+    the live model's training data -- the yardstick explain() compares
+    against. Cleared together with get_model() on promotion."""
+    features = training_data.live_training_data()
+    grouped = features.groupby("SUSPENDED")[sm.FEATURE_COLS].median()
+    return {"normal": grouped.loc[0].to_dict(), "suspended": grouped.loc[1].to_dict()}
+
+
+# Each factor is a group of model features swapped together. The three rain
+# features are one factor: they move together (a 3-day total includes today),
+# so swapping one alone leaves the others still signalling rain and splits
+# the credit. The factor's shown value is its first feature (3-day total).
+# MONTH is left out: "if it were another month" isn't a reason an official
+# can act on or check, and a median month isn't a meaningful baseline.
+_EXPLAINED_FACTORS = {
+    "RAIN": ["RAIN_3DAY_SUM", "RAINFALL", "RAIN_7DAY_SUM"],
+    "TMAX": ["TMAX"],
+    "TMIN": ["TMIN"],
+    "RH": ["RH"],
+    "WIND_SPEED": ["WIND_SPEED"],
+}
+
+
+def explain(
+    rainfall: float,
+    tmax: float,
+    tmin: float,
+    rh: float,
+    wind_speed: float,
+    month: int,
+    rain_3day_sum: Optional[float] = None,
+    rain_7day_sum: Optional[float] = None,
+    top: int = 3,
+) -> list:
+    """Why the live model gave this probability, one factor at a time.
+
+    For each factor, swap only its values for their typical normal-day values
+    and re-score: the drop (or rise) in probability is that factor's effect on
+    today's prediction. This asks the actual model (it is not a separate
+    rule); factors are swapped one at a time, so effects need not add up to
+    the total probability.
+    """
+    model = get_model()
+    reference = reference_medians()
+    today = {
+        "RAINFALL": rainfall,
+        "RAIN_3DAY_SUM": rainfall if rain_3day_sum is None else rain_3day_sum,
+        "RAIN_7DAY_SUM": rainfall if rain_7day_sum is None else rain_7day_sum,
+        "TMAX": tmax, "TMIN": tmin, "RH": rh, "WIND_SPEED": wind_speed, "MONTH": month,
+    }
+    rows = [today] + [
+        {**today, **{f: reference["normal"][f] for f in features}}
+        for features in _EXPLAINED_FACTORS.values()
+    ]
+    probabilities = model.predict_proba(pd.DataFrame(rows)[sm.FEATURE_COLS])[:, 1]
+
+    factors = []
+    for (name, features), p in zip(_EXPLAINED_FACTORS.items(), probabilities[1:]):
+        shown = features[0]
+        factors.append({
+            "feature": name,
+            "value": float(today[shown]),
+            "normal_typical": float(reference["normal"][shown]),
+            "suspended_typical": float(reference["suspended"][shown]),
+            "effect": float(probabilities[0] - p),
+        })
+    factors.sort(key=lambda x: abs(x["effect"]), reverse=True)
+    return factors[:top]
 
 
 def predict(
@@ -174,6 +247,7 @@ def promote(version_id: int, promoted_by: Optional[str] = None) -> dict:
         session.close()
 
     get_model.cache_clear()
+    reference_medians.cache_clear()
     metrics.cache_clear()
     return result
 

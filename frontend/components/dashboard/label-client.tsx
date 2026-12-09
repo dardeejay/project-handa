@@ -7,8 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label as FormLabel } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { CheckCircle, CloudRain, Save } from "lucide-react"
-import type { LivePredictionResponse } from "@/lib/handa-api"
+import { CheckCircle, CloudRain, Info, Save } from "lucide-react"
+import { describeLevels } from "@/lib/announcement-text"
+import type { TodayOutcome } from "@/lib/today-outcome"
 
 const LEVELS = [
   { key: "preSchool" as const, label: "Pre-school" },
@@ -17,14 +18,24 @@ const LEVELS = [
   { key: "college" as const, label: "College" },
 ]
 
-export default function LabelClient({ live }: { live: LivePredictionResponse }) {
-  const [checked, setChecked] = useState<Record<string, boolean>>({
-    preSchool: false,
-    elementary: false,
-    highSchool: false,
-    college: false,
+// published_at / created_at are naive UTC from the backend.
+function manilaTime(iso: string) {
+  return new Date(iso.endsWith("Z") ? iso : `${iso}Z`).toLocaleTimeString("en-PH", {
+    timeZone: "Asia/Manila",
+    hour: "numeric",
+    minute: "2-digit",
   })
-  const [notes, setNotes] = useState("")
+}
+
+export default function LabelClient({ outcome }: { outcome: TodayOutcome }) {
+  const { live, today, existing, decision } = outcome
+  const [checked, setChecked] = useState<Record<string, boolean>>({
+    preSchool: existing?.preSchool ?? false,
+    elementary: existing?.elementary ?? false,
+    highSchool: existing?.highSchool ?? false,
+    college: existing?.college ?? false,
+  })
+  const [notes, setNotes] = useState(existing?.notes ?? "")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -37,7 +48,7 @@ export default function LabelClient({ live }: { live: LivePredictionResponse }) 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          date: new Date().toISOString().slice(0, 10),
+          date: today,
           preSchool: checked.preSchool,
           elementary: checked.elementary,
           highSchool: checked.highSchool,
@@ -119,12 +130,33 @@ export default function LabelClient({ live }: { live: LivePredictionResponse }) 
         </CardContent>
       </Card>
 
+      {existing && (
+        <div className="flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <p>
+            {decision ? (
+              <>
+                Already recorded from the {manilaTime(decision.publishedAt)} advisory
+                {decision.publishedBy ? ` by ${decision.publishedBy}` : ""}: <strong>{describeLevels(existing)}</strong>.
+                Nothing to do unless what actually happened was different.
+              </>
+            ) : (
+              <>
+                Today is already recorded{existing.createdBy ? ` by ${existing.createdBy}` : ""}:{" "}
+                <strong>{describeLevels(existing)}</strong>. Saving again corrects it.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
       <Card className="bg-card border-border">
         <CardHeader>
           <CardTitle className="text-foreground">What actually happened today?</CardTitle>
           <CardDescription className="text-muted-foreground">
-            Tick every level that was actually suspended. This becomes a training example the next
-            time the model is retrained — it won&apos;t affect live predictions until an admin
+            Use this when classes were suspended without an advisory from this app (by DepEd, CHED, a
+            school, or announced the evening before), or to correct today&apos;s record. Tick every level
+            that was actually suspended. This becomes a training example the next time the model is retrained — it won&apos;t affect live predictions until an admin
             reviews and promotes the retrained model on the Model Training page.
           </CardDescription>
         </CardHeader>
@@ -172,7 +204,7 @@ export default function LabelClient({ live }: { live: LivePredictionResponse }) 
 
           <Button onClick={handleSave} disabled={saving} className="bg-primary text-primary-foreground">
             <Save className="mr-2 h-4 w-4" />
-            {saving ? "Saving..." : "Save as training data"}
+            {saving ? "Saving..." : existing ? "Update today's outcome" : "Save today's outcome"}
           </Button>
         </CardContent>
       </Card>

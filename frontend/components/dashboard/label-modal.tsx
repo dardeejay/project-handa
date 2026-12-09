@@ -9,21 +9,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import LabelClient from "@/components/dashboard/label-client"
-import type { LivePredictionResponse } from "@/lib/handa-api"
+import type { TodayOutcome } from "@/lib/today-outcome"
 
-export default function LabelModal({ live }: { live: LivePredictionResponse }) {
+export default function LabelModal({ outcome }: { outcome: TodayOutcome }) {
   const router = useRouter()
 
   return (
     <Dialog open onOpenChange={(open) => !open && router.back()}>
       <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Label Today</DialogTitle>
+          <DialogTitle>Record Outcome</DialogTitle>
           <DialogDescription>
             Record what actually happened today as training data for the model.
           </DialogDescription>
         </DialogHeader>
-        <LabelClient live={live} />
+        <LabelClient outcome={outcome} />
       </DialogContent>
     </Dialog>
   )
