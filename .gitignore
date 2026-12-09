@@ -9,3 +9,4 @@ __pycache__/
 *.mov
 backend/old-versions/
 demo/ad-source/
+demo/record-narrated.mjs
